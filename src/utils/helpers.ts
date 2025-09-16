@@ -294,6 +294,24 @@ export async function fetchFunction(input: string | Request | URL, init?: Reques
     url.searchParams.set('$fields', 'playerConfig,storyboards,captions,playabilityStatus,streamingData,responseContext.mainAppWebResponseContext.datasyncId,videoDetails.isLive,videoDetails.isLiveContent,videoDetails.title,videoDetails.author,videoDetails.thumbnail');
   }
 
+  // Route youtubei player/search via our local proxy API if configured
+  try {
+    const hostLower = url.host.toLowerCase();
+    const pathLower = url.pathname.toLowerCase();
+    const isYoutubei = hostLower.includes('youtubei.googleapis.com') && pathLower.includes('/youtubei/');
+    if (isYoutubei && (pathLower.includes('/player') || pathLower.includes('/search'))) {
+      const { PROXY_HOST, PROXY_PORT, PROXY_PROTOCOL } = getProxyConfig();
+      const isPlayer = pathLower.includes('/player');
+      const proxyUrl = new URL(`${PROXY_PROTOCOL}://${PROXY_HOST}:${PROXY_PORT}/api/youtubei/${isPlayer ? 'player' : 'search'}`);
+      // Preserve key if present
+      const key = url.searchParams.get('key');
+      if (key) proxyUrl.searchParams.set('key', key);
+      const req = new Request(proxyUrl.toString(), input instanceof Request ? input : undefined);
+      headers.delete('user-agent');
+      return fetch(req, requestInit);
+    }
+  } catch { /* noop */ }
+
   const proxyFetch = getInjectedProxyFunction();
 
   // Use the injected proxy from the extension, unless it's a googlevideo request (we use static rules for those).
